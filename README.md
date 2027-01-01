@@ -15,6 +15,7 @@ A monochromatic, "Glitch-Noir" interface that manages the pipeline’s state.
 ### 2. The Smuggler (Cloudflare Worker Proxy)
 A serverless bridge that bypasses GitHub’s aggressive 5-minute CDN cache.
 * **Binary Reconstruction:** Fetches file metadata, retrieves raw Base64 strings, and decodes them in-flight into a `Uint8Array` to serve fresh image bytes directly to the Wizard.
+* **Locked:** every request needs `Authorization: Bearer <ACCESS_KEY>`. The Worker refuses everything until that secret is set (`npx wrangler secret put ACCESS_KEY`); the Wizard asks for it once. Only `inbox/` can be written and only the three artifacts read.
 
 ### 3. The Executioner (GitHub Action Runner)
 The compute-heavy viscera of the operation.

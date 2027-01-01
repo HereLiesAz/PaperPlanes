@@ -38,7 +38,11 @@ const terminal = document.getElementById('terminal');
  */
 const log = (msg) => {
     const line = document.createElement('div');
-    line.innerHTML = `<span style="color:#666">[${new Date().toLocaleTimeString()}]</span> ${msg}`;
+    const time = document.createElement('span');
+    time.style.color = '#666';
+    time.textContent = `[${new Date().toLocaleTimeString()}]`;
+    // Text, never markup: messages carry file names, and this page holds the access key.
+    line.append(time, ` ${msg}`);
     terminal.appendChild(line);
     terminal.scrollTop = terminal.scrollHeight;
 };
@@ -55,6 +59,25 @@ let currentIdx = 0;
 let base64 = null;
 let fileName = null;
 const proxy = "https://paperplanes.hereliesaz.workers.dev/api";
+
+/**
+ * Calls the proxy with the access key. The key is asked for once, kept in this browser,
+ * and forgotten again if the proxy refuses it. It is never part of the site's source.
+ */
+async function api(url, options = {}) {
+    let key = localStorage.getItem('accessKey');
+    if (!key) {
+        key = prompt('Access key') || '';
+        localStorage.setItem('accessKey', key);
+    }
+    const res = await fetch(url, { ...options, headers: { Authorization: `Bearer ${key}` } });
+    if (res.status === 401) {
+        localStorage.removeItem('accessKey');
+        throw new Error('Access key refused');
+    }
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    return res;
+}
 
 document.getElementById('sourceInput').onchange = (e) => {
     if (!e.target.files[0]) return;
@@ -85,7 +108,7 @@ async function execute(idx, coords = "", prompt = "") {
     hide('approval-ui'); hide('manual-crop-ui'); hide('manual-prompt-ui');
 
     try {
-        await fetch(proxy, {
+        await api(proxy, {
             method: 'POST',
             body: JSON.stringify({ 
                 path: `inbox/${fileName}`, 
@@ -98,7 +121,13 @@ async function execute(idx, coords = "", prompt = "") {
         });
 
         const poller = setInterval(async () => {
-            const res = await fetch(proxy).then(r => r.json());
+            let res;
+            try {
+                res = await api(proxy).then(r => r.json());
+            } catch (err) {
+                clearInterval(poller);
+                return fail(err);
+            }
             const statusDisplay = document.getElementById('terminalStatus');
             if (statusDisplay) statusDisplay.textContent = res.status.toUpperCase();
             
@@ -110,8 +139,14 @@ async function execute(idx, coords = "", prompt = "") {
                 // Cache buster ensures the current artifact is fetched over cached versions
                 const preview = document.getElementById('approval-preview');
                 if (preview) {
-                    preview.src = `${res.artifacts[step.key]}?t=${Date.now()}`;
-                    show('approval-ui');
+                    // An <img> cannot send the key, so fetch the bytes and show those.
+                    try {
+                        const image = await api(res.artifacts[step.key]);
+                        preview.src = URL.createObjectURL(await image.blob());
+                        show('approval-ui');
+                    } catch (err) {
+                        fail(err);
+                    }
                 }
             } else if (res.status === 'failed') {
                 clearInterval(poller);
@@ -119,8 +154,14 @@ async function execute(idx, coords = "", prompt = "") {
             }
         }, 4000);
     } catch (err) {
-        log(`Network error: ${err.message}`);
+        fail(err);
     }
+}
+
+/** Reports a failed step and brings the start panel back so it can be tried again. */
+function fail(err) {
+    log(`Network error: ${err.message}`);
+    show('init-ui');
 }
 
 document.getElementById('btn-approve').onclick = () => {

@@ -1,9 +1,9 @@
 /**
  * Service Worker for Paper Planes.
- * Updated to v9 to force cache refresh for app.js and index.html.
+ * Updated to v10 to force cache refresh for app.js and index.html.
  */
 
-const CACHE_NAME = 'paper-planes-v9';
+const CACHE_NAME = 'paper-planes-v10';
 const ASSETS = [
     './',
     './index.html',

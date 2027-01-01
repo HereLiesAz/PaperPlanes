@@ -79,5 +79,5 @@ The Python script is the mathematical heart of the operation, modularized into d
 
 ### V. SYSTEM REQUIREMENTS & PERMISSIONS
 * **Action Permissions:** `contents: write`, `actions: read`.
-* **Environmental Secrets:** `GEMINI_API_KEY`, `GH_TOKEN`, `GH_REPO`.
+* **Environmental Secrets:** `GEMINI_API_KEY`, `GH_TOKEN`, `GH_REPO`, `ACCESS_KEY` (Worker).
 * **UI Aesthetic:** Strict monochromatic "Glitch-Noir". High contrast. No small talk. No regressions.
