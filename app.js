@@ -38,7 +38,11 @@ const terminal = document.getElementById('terminal');
  */
 const log = (msg) => {
     const line = document.createElement('div');
-    line.innerHTML = `<span style="color:#666">[${new Date().toLocaleTimeString()}]</span> ${msg}`;
+    const time = document.createElement('span');
+    time.style.color = '#666';
+    time.textContent = `[${new Date().toLocaleTimeString()}]`;
+    // Text, never markup: messages carry file names, and this page holds the access key.
+    line.append(time, ` ${msg}`);
     terminal.appendChild(line);
     terminal.scrollTop = terminal.scrollHeight;
 };
@@ -71,6 +75,7 @@ async function api(url, options = {}) {
         localStorage.removeItem('accessKey');
         throw new Error('Access key refused');
     }
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
     return res;
 }
 
@@ -121,7 +126,7 @@ async function execute(idx, coords = "", prompt = "") {
                 res = await api(proxy).then(r => r.json());
             } catch (err) {
                 clearInterval(poller);
-                return log(`Network error: ${err.message}`);
+                return fail(err);
             }
             const statusDisplay = document.getElementById('terminalStatus');
             if (statusDisplay) statusDisplay.textContent = res.status.toUpperCase();
@@ -135,9 +140,13 @@ async function execute(idx, coords = "", prompt = "") {
                 const preview = document.getElementById('approval-preview');
                 if (preview) {
                     // An <img> cannot send the key, so fetch the bytes and show those.
-                    const image = await api(res.artifacts[step.key]);
-                    preview.src = URL.createObjectURL(await image.blob());
-                    show('approval-ui');
+                    try {
+                        const image = await api(res.artifacts[step.key]);
+                        preview.src = URL.createObjectURL(await image.blob());
+                        show('approval-ui');
+                    } catch (err) {
+                        fail(err);
+                    }
                 }
             } else if (res.status === 'failed') {
                 clearInterval(poller);
@@ -145,8 +154,14 @@ async function execute(idx, coords = "", prompt = "") {
             }
         }, 4000);
     } catch (err) {
-        log(`Network error: ${err.message}`);
+        fail(err);
     }
+}
+
+/** Reports a failed step and brings the start panel back so it can be tried again. */
+function fail(err) {
+    log(`Network error: ${err.message}`);
+    show('init-ui');
 }
 
 document.getElementById('btn-approve').onclick = () => {
