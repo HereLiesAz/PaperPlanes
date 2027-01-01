@@ -4,9 +4,32 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
+// The only files the proxy serves, and the only place it writes. Anything else in the
+// repository (this Worker included) is out of reach even with the key.
+const ARTIFACTS = [
+  "workspace/cropped_image.png",
+  "workspace/generated_image.png",
+  "workspace/raw_depth_map.png",
+];
+const UPLOAD_PATH = /^inbox\/(?!\.)[^\/\\]+$/;
+
+// Fails closed: with no ACCESS_KEY secret set, every request is refused.
+export async function authorized(request, env) {
+  if (!env.ACCESS_KEY) return false;
+  const digest = async (text) =>
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  const given = await digest(request.headers.get("Authorization") || "");
+  const wanted = await digest(`Bearer ${env.ACCESS_KEY}`);
+  return given.reduce((diff, byte, i) => diff | (byte ^ wanted[i]), 0) === 0;
+}
+
 export default {
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+    if (!(await authorized(request, env))) {
+      return new Response("Unauthorized", { status: 401, headers: corsHeaders });
+    }
 
     try {
       const url = new URL(request.url);
@@ -20,6 +43,7 @@ export default {
       // --- IMAGE PROXY (Direct from Repo Meta) ---
       const fileParam = url.searchParams.get("file");
       if (request.method === "GET" && fileParam) {
+        if (!ARTIFACTS.includes(fileParam)) return new Response("404", { status: 404, headers: corsHeaders });
         const fileRes = await fetch(`https://api.github.com/repos/${repo}/contents/${fileParam}`, {
           headers: {
             "User-Agent": "Cloudflare-Worker",
@@ -72,6 +96,10 @@ export default {
       // --- TRIGGER ---
       if (request.method === "POST") {
         const body = await request.json();
+        if (typeof body.path !== "string" || !UPLOAD_PATH.test(body.path)) {
+          return new Response("Bad path", { status: 400, headers: corsHeaders });
+        }
+        const path = body.path.split("/").map(encodeURIComponent).join("/");
         const headers = {
           "User-Agent": "Cloudflare-Worker",
           "Authorization": `Bearer ${githubToken}`,
@@ -80,13 +108,13 @@ export default {
         };
 
         let fileSha = null;
-        const getFile = await fetch(`https://api.github.com/repos/${repo}/contents/${body.path}`, { headers });
+        const getFile = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { headers });
         if (getFile.ok) {
           const fileData = await getFile.json();
           fileSha = fileData.sha;
         }
 
-        const putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${body.path}`, {
+        const putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
           method: "PUT",
           headers: headers,
           body: JSON.stringify({

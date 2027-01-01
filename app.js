@@ -56,6 +56,24 @@ let base64 = null;
 let fileName = null;
 const proxy = "https://paperplanes.hereliesaz.workers.dev/api";
 
+/**
+ * Calls the proxy with the access key. The key is asked for once, kept in this browser,
+ * and forgotten again if the proxy refuses it. It is never part of the site's source.
+ */
+async function api(url, options = {}) {
+    let key = localStorage.getItem('accessKey');
+    if (!key) {
+        key = prompt('Access key') || '';
+        localStorage.setItem('accessKey', key);
+    }
+    const res = await fetch(url, { ...options, headers: { Authorization: `Bearer ${key}` } });
+    if (res.status === 401) {
+        localStorage.removeItem('accessKey');
+        throw new Error('Access key refused');
+    }
+    return res;
+}
+
 document.getElementById('sourceInput').onchange = (e) => {
     if (!e.target.files[0]) return;
     const reader = new FileReader();
@@ -85,7 +103,7 @@ async function execute(idx, coords = "", prompt = "") {
     hide('approval-ui'); hide('manual-crop-ui'); hide('manual-prompt-ui');
 
     try {
-        await fetch(proxy, {
+        await api(proxy, {
             method: 'POST',
             body: JSON.stringify({ 
                 path: `inbox/${fileName}`, 
@@ -98,7 +116,13 @@ async function execute(idx, coords = "", prompt = "") {
         });
 
         const poller = setInterval(async () => {
-            const res = await fetch(proxy).then(r => r.json());
+            let res;
+            try {
+                res = await api(proxy).then(r => r.json());
+            } catch (err) {
+                clearInterval(poller);
+                return log(`Network error: ${err.message}`);
+            }
             const statusDisplay = document.getElementById('terminalStatus');
             if (statusDisplay) statusDisplay.textContent = res.status.toUpperCase();
             
@@ -110,7 +134,9 @@ async function execute(idx, coords = "", prompt = "") {
                 // Cache buster ensures the current artifact is fetched over cached versions
                 const preview = document.getElementById('approval-preview');
                 if (preview) {
-                    preview.src = `${res.artifacts[step.key]}?t=${Date.now()}`;
+                    // An <img> cannot send the key, so fetch the bytes and show those.
+                    const image = await api(res.artifacts[step.key]);
+                    preview.src = URL.createObjectURL(await image.blob());
                     show('approval-ui');
                 }
             } else if (res.status === 'failed') {
